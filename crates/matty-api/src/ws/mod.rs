@@ -191,7 +191,19 @@ enum Command {
         data: Value,
         reply: oneshot::Sender<Result<WsReply, ApiError>>,
     },
+    /// A request the server never answers, as a plugin's are.
+    Post {
+        action: String,
+        data: PostData,
+    },
     Close,
+}
+
+/// What [`WsConnection::post`] and [`WsConnection::post_bytes`] carry.
+enum PostData {
+    Json(Value),
+    /// Bytes under the key `data`, in a binary frame.
+    Bytes(Vec<u8>),
 }
 
 /// An open, authenticated WebSocket connection.
@@ -368,6 +380,25 @@ impl WsConnection {
             .map_err(|_| closed())?
     }
 
+    /// Sends `action` without waiting for an answer: the server hands a
+    /// `custom_<plugin>_<name>` action to the plugin and replies nothing.
+    pub fn post(&self, action: &str, data: Value) {
+        self.post_data(action, PostData::Json(data));
+    }
+
+    /// [`WsConnection::post`] with `bytes` as `data.data`, in the binary
+    /// frame Mattermost reads as MessagePack.
+    pub fn post_bytes(&self, action: &str, bytes: Vec<u8>) {
+        self.post_data(action, PostData::Bytes(bytes));
+    }
+
+    fn post_data(&self, action: &str, data: PostData) {
+        let _ = self.commands.send(Command::Post {
+            action: action.to_string(),
+            data,
+        });
+    }
+
     /// Tells the channel's members the user is typing; `parent_id` is the
     /// thread root when typing a reply.
     pub async fn user_typing(
@@ -538,6 +569,21 @@ async fn run(
                         }
                     }
                 }
+                Some(Command::Post { action, data }) => {
+                    let seq = next_seq;
+                    next_seq += 1;
+                    let frame = match data {
+                        PostData::Json(data) => Message::text(
+                            json!({ "seq": seq, "action": action, "data": data }).to_string(),
+                        ),
+                        PostData::Bytes(bytes) => {
+                            Message::binary(packed_request(seq, &action, &bytes))
+                        }
+                    };
+                    if let Err(error) = socket.send(frame).await {
+                        break DisconnectReason::Lost(error.to_string());
+                    }
+                }
                 Some(Command::Close) | None => {
                     // Sends a close frame and waits for the socket to shut.
                     let _ = socket.close().await;
@@ -550,6 +596,30 @@ async fn run(
         let _ = waiter.send(Err(closed()));
     }
     let _ = events.send(WsMessage::Disconnected { reason });
+}
+
+/// `{"action", "seq", "data": {"data": bytes}}` in MessagePack, the one
+/// shape a binary request has here.
+fn packed_request(seq: u64, action: &str, bytes: &[u8]) -> Vec<u8> {
+    fn text(out: &mut Vec<u8>, text: &str) {
+        // str 8: an action is far shorter than 256 bytes.
+        out.extend([0xd9, text.len() as u8]);
+        out.extend(text.as_bytes());
+    }
+    let mut out = Vec::with_capacity(bytes.len() + action.len() + 40);
+    out.push(0x83);
+    text(&mut out, "action");
+    text(&mut out, action);
+    text(&mut out, "seq");
+    out.push(0xcf);
+    out.extend(seq.to_be_bytes());
+    text(&mut out, "data");
+    out.push(0x81);
+    text(&mut out, "data");
+    out.push(0xc6);
+    out.extend((bytes.len() as u32).to_be_bytes());
+    out.extend(bytes);
+    out
 }
 
 fn session_token(client: &Client) -> Result<String, ApiError> {

@@ -15,6 +15,7 @@ use matty_api::models::{
 use matty_api::ws::{ConnectionState, WsClient, WsEvent, WsSignal};
 use matty_api::{Client, Fetched, PostsQuery, ServerCapabilities, ThreadQuery, ThreadsQuery};
 use matty_model::acknowledgements::acknowledged;
+use matty_model::calls::Calls;
 use matty_model::search_terms;
 use matty_model::sidebar::UnreadMode;
 use matty_store::evict::{KEEP_POSTS_PER_CHANNEL, evict_to};
@@ -735,6 +736,8 @@ const GIF_PAGE: u32 = 24;
 /// What a batch touched, so each view gets one fresh snapshot.
 #[derive(Default)]
 pub(crate) struct Dirty {
+    /// The voice calls changed.
+    pub(crate) calls: bool,
     /// Channels whose posts changed.
     pub(crate) channels: BTreeSet<String>,
     /// Thread roots whose thread changed.
@@ -901,6 +904,8 @@ pub(crate) struct Engine {
     /// The preferences changed here since launch, each a category and a name
     /// on a line of its own. The server may not have them yet.
     changed_preferences: BTreeSet<String>,
+    /// The server's voice calls, which nothing caches.
+    calls: Calls,
     /// Authors already sent in [`ChangeSet::Users`], and those asked of
     /// the server, so neither repeats.
     sent_users: BTreeSet<String>,
@@ -1015,6 +1020,7 @@ impl Engine {
             events_lost_at: None,
             resync_waits: false,
             changed_preferences: BTreeSet::new(),
+            calls: Calls::default(),
             sent_users: BTreeSet::new(),
             asked_users: BTreeSet::new(),
             sent_channels: BTreeMap::new(),
@@ -3454,6 +3460,11 @@ impl Engine {
         }
         let tx = self.store.write()?;
         for event in events {
+            if let WsEvent::Unknown(raw) = &event
+                && self.calls.apply(raw)
+            {
+                dirty.calls = true;
+            }
             let post = match &event {
                 WsEvent::PostEdited(post) | WsEvent::PostDeleted(post) => Some(&**post),
                 WsEvent::Posted(posted) => Some(&posted.post),
@@ -4265,6 +4276,10 @@ impl Engine {
                 tx.commit()?;
             }
             Loaded::Changes(changes) => dirty.direct.extend(changes),
+            Loaded::Calls(calls) => {
+                dirty.calls |= self.calls != calls;
+                self.calls = calls;
+            }
             Loaded::SearchFailed { id, error } => {
                 let error = not_done("search", String::new(), error);
                 dirty.direct.push(ChangeSet::SearchFailed { id, error });
@@ -4506,6 +4521,7 @@ impl Engine {
                         session.load_again(&self.loaded);
                         self.refresh_statuses();
                         self.poll_statuses();
+                        self.load_calls();
                         // What was written while offline, or before a
                         // restart, goes now, channel by channel.
                         for channel_id in queue::channels(self.store.conn())? {
@@ -4958,6 +4974,11 @@ impl Engine {
                 .direct
                 .push(ChangeSet::Scheduled(self.scheduled.snapshot()));
         }
+        if dirty.calls {
+            dirty
+                .direct
+                .push(ChangeSet::Calls(Arc::new(self.calls.clone())));
+        }
         let mut changes = dirty.direct;
         if let Some(channel_id) = self.peeking.take() {
             match peek_posts(self.store.conn(), &channel_id) {
@@ -5286,6 +5307,7 @@ impl Engine {
                     ids.extend(posts.iter().flat_map(quoted_authors));
                     ids.extend(files.iter().map(|file| file.user_id.clone()));
                 }
+                ChangeSet::Calls(calls) => ids.extend(calls.user_ids().map(str::to_owned)),
                 ChangeSet::ChannelFiles { files, .. } => {
                     ids.extend(files.iter().map(|file| file.user_id.clone()));
                 }
@@ -5407,6 +5429,27 @@ impl Engine {
     fn schedule_status_poll(&self) {
         let poll = self.status_poll;
         send_after(&self.loaded, STATUS_POLL, Loaded::StatusesPoll { poll });
+    }
+
+    /// Asks which voice calls are going on. A server without the plugin
+    /// answers 404, and one that fails is asked at the next connection.
+    fn load_calls(&self) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let client = session.client.clone();
+        let loaded = self.loaded.clone();
+        matty_api::rt::spawn(async move {
+            let calls = match client.calls_config().await {
+                Ok(config) => match client.call_channels().await {
+                    Ok(channels) => Calls::new(config, channels),
+                    Err(error) => return tracing::debug!(%error, "could not load calls"),
+                },
+                Err(error) if error.is_not_found() => Calls::default(),
+                Err(error) => return tracing::debug!(%error, "could not load calls"),
+            };
+            let _ = loaded.send(Loaded::Calls(calls));
+        });
     }
 
     /// After a reconnect: statuses changed while the socket was down went

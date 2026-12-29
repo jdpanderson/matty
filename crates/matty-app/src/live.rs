@@ -3713,7 +3713,7 @@ impl Live {
     }
 
     /// A channel's name in any team's sidebar.
-    fn channel_name(&self, channel_id: &str) -> Option<SharedString> {
+    pub(crate) fn channel_name(&self, channel_id: &str) -> Option<SharedString> {
         self.sidebar_channel_anywhere(channel_id)
             .map(|channel| self.sidebar_name(channel).into())
     }
@@ -3981,6 +3981,18 @@ impl Live {
     }
 
     /// A person's name in the user's name format, once sync has them.
+    /// A person's display name, once their profile is here.
+    #[cfg(calls)]
+    pub fn person_name(&self, user_id: &str) -> Option<SharedString> {
+        self.name_of(user_id).map(Into::into)
+    }
+
+    /// The signed-in client, for a call, which runs outside sync.
+    #[cfg(calls)]
+    pub fn client(&self) -> Option<matty_api::Client> {
+        self.sync.client()
+    }
+
     fn name_of(&self, user_id: &str) -> Option<String> {
         let user = self.users.get(user_id)?;
         Some(transcript::display_name_as(user, self.names))

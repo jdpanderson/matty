@@ -1497,6 +1497,8 @@ pub struct Post {
     /// (`props.ai_generated_by`): "AI-generated", or who posted it for the
     /// agent, as in Mattermost 11.
     pub ai_generated: Option<SharedString>,
+    /// It announced a voice call, and says now how that call goes.
+    pub call: bool,
 }
 
 /// When "Remind me" brings a post back, as the webapp offers it.
@@ -3274,6 +3276,8 @@ pub struct ChannelView {
     /// The "Check where others can read" setting the menu was built
     /// with (#1812).
     guard_outside: bool,
+    /// What the header last offered about a voice call.
+    offered_call: crate::calls::Offer,
     /// The "Group runs of bot posts" setting the rows were shaped with
     /// (#1724).
     fold_bots: bool,
@@ -4168,6 +4172,16 @@ impl ChannelView {
             this.notify_posts(cx);
         })
         .detach();
+        // Who talks changes several times a second, and shows in the call's
+        // bar only.
+        cx.observe_global::<crate::calls::VoiceCalls>(|this, cx| {
+            let offer = this.call_offer(cx);
+            if std::mem::replace(&mut this.offered_call, offer) != offer {
+                this.notify_posts(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe(
             &SettingsStore::global(cx),
             |this, store, _: &SettingsChanged, cx| {
@@ -4307,6 +4321,7 @@ impl ChannelView {
             dimmed: false,
             relative_tick: None,
             guard_outside: false,
+            offered_call: crate::calls::Offer::default(),
             fold_bots: crate::settings::get(cx).fold_bot_posts,
             context_post: None,
             model: None,
@@ -7600,6 +7615,14 @@ impl ChannelView {
         self.open_menu("chrome", items, at, window, cx);
     }
 
+    /// What the header offered about the open channel's call.
+    fn call_offer(&self, cx: &App) -> crate::calls::Offer {
+        self.model.as_ref().map_or_default(|channel| {
+            let direct = matches!(channel.kind, ChannelKind::Direct { .. });
+            crate::calls::offer(&channel.id, direct, cx)
+        })
+    }
+
     fn header(
         &self,
         channel: &ChannelModel,
@@ -7842,6 +7865,7 @@ impl ChannelView {
                     .items_center()
                     .flex_none()
                     .gap(theme.space(1.))
+                    .children(crate::calls::header_button(&channel.id, direct, cx))
                     .children(guests)
                     .when(self.chrome.folded_split, |row| {
                         row.child(style::tipped(

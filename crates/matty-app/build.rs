@@ -11,6 +11,7 @@ mod lockfile;
 
 fn main() {
     pdf_viewer();
+    voice_calls();
     join_locales();
     build_info();
 }
@@ -27,6 +28,15 @@ fn pdf_viewer() {
     };
     if built {
         println!("cargo:rustc-cfg=pdf");
+    }
+}
+
+/// Sets `calls` on the targets that depend on `matty-calls` in Cargo.toml.
+fn voice_calls() {
+    println!("cargo:rustc-check-cfg=cfg(calls)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if matches!(os.as_str(), "macos" | "linux" | "windows") {
+        println!("cargo:rustc-cfg=calls");
     }
 }
 

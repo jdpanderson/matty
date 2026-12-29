@@ -8,6 +8,7 @@ use matty_api::models::{
     Channel, ChannelMember, ChannelStats, Draft, FileInfo, Post, Preference, Status, User,
 };
 use matty_api::ws::ConnectionState;
+use matty_model::calls::Calls;
 use matty_model::integrations::Integrations;
 use matty_model::sidebar::{SidebarChannel, SidebarSection, TeamWithUnreads};
 use matty_model::threads::ThreadSummary;
@@ -41,6 +42,8 @@ pub enum ChangeSet {
         /// Its closed conversations.
         channels: Arc<[SidebarChannel]>,
     },
+    /// The voice calls going on in the user's channels, and who is in them.
+    Calls(Arc<Calls>),
     /// A post in `channel_id` was pinned (`delta` 1) or unpinned or
     /// deleted while pinned (-1), for the header's pinned count (#1904).
     PinCount {

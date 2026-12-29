@@ -405,6 +405,8 @@ type SaveField = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
 
 mod app_badge;
 mod background;
+#[cfg(calls)]
+mod calls;
 pub(crate) use background::start_early;
 #[cfg(test)]
 mod dialog_focus_tests;
@@ -780,6 +782,11 @@ pub struct MainWindow {
     triage_on_load: Option<Step>,
     /// The server the sign-in card checked, for its next step.
     login_server: Option<String>,
+    /// The voice call the user is in, and every server's calls.
+    #[cfg(calls)]
+    own_call: Option<calls::OwnCall>,
+    #[cfg(calls)]
+    server_calls: calls::ServerCalls,
     /// The authentication secret that server let Matty through with.
     login_secret: Option<String>,
     /// The browser sign-in the card waits on (#75).
@@ -1755,6 +1762,10 @@ impl MainWindow {
             link_join_offer: None,
             link_jump: None,
             login_server: None,
+            #[cfg(calls)]
+            own_call: None,
+            #[cfg(calls)]
+            server_calls: HashMap::new(),
             login_secret: None,
             sso: None,
             signing_in: None,
@@ -2289,6 +2300,9 @@ impl MainWindow {
             },
         ))));
         self.live = Some(live);
+        // The views follow this server's calls now.
+        #[cfg(calls)]
+        self.show_calls(cx);
         // Another server's terms, if any, are its own to ask.
         self.terms = None;
         self.mfa_setup = false;
@@ -3572,6 +3586,13 @@ impl MainWindow {
         self.channel
             .update(cx, |view, cx| view.date_refused(change, cx));
         self.apply_update(update, window, cx);
+        #[cfg(calls)]
+        if let ChangeSet::Users(_) = change
+            && self.own_call.is_some()
+        {
+            // Someone in the call may have a name now.
+            self.show_calls(cx);
+        }
         self.answered(change, window, cx);
         self.slash_change(change, window, cx);
     }
@@ -10167,6 +10188,10 @@ impl Render for MainWindow {
         } else {
             content
         };
+        #[cfg(calls)]
+        let call_bar = self.call_bar(cx);
+        #[cfg(not(calls))]
+        let call_bar = None::<AnyElement>;
         let peek = self.sidebar_peek_overlay(narrow_sidebar, sidebar_width, window, cx);
         let switcher_element = self.switcher.update(cx, |switcher, cx| {
             switcher.element(window, cx).into_any_element()
@@ -10473,6 +10498,7 @@ impl Render for MainWindow {
                     .children(peek)
                     .into_any_element(),
             })
+            .children(call_bar)
             .child(self.right_drawer(layout.panel))
             .child(self.sidebar_drawer(layout.sidebar))
             .child(self.settings_dialog(window, cx))

@@ -12,6 +12,7 @@ use matty_api::models::{
 };
 use matty_api::ws::WsSignal;
 use matty_api::{ApiError, Client, Fetched, PostsQuery, ServerCapabilities, ThreadsQuery};
+use matty_model::calls::Calls;
 use matty_store::sidebar;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -30,6 +31,8 @@ pub(crate) enum Loaded {
     /// Change sets to publish as they are: the server's answer to a view,
     /// which nothing here keeps.
     Changes(Vec<ChangeSet>),
+    /// The server's voice calls, or that it has none.
+    Calls(Calls),
     /// Profiles fetched for authors the cache did not have.
     Users(Vec<User>),
     /// Profiles that could not be fetched: they may be asked for again.

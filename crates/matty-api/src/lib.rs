@@ -30,6 +30,7 @@ pub use client::download;
 pub use client::{Client, Fetched, MAX_OUTSIDE_IMAGE, Sleeper, TokioSleeper, USER_AGENT};
 pub use endpoints::apps::USER_AGENT as APPS_USER_AGENT;
 pub use endpoints::browse::{ChannelPatch, NewChannel, ProfilePatch, SearchQuery, channel_handle};
+pub use endpoints::calls::{CallChannel, CallSession, CallState, CallsConfig};
 pub use endpoints::files::{Contents, Progress, Upload, Uploaded};
 pub use endpoints::posts::{Direction, NewPost, PostPatch, PostsQuery, ThreadQuery, ThreadsQuery};
 pub use endpoints::push::PushDevice;

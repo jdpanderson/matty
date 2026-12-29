@@ -18,6 +18,7 @@ pub mod browser;
 #[cfg(target_family = "wasm")]
 mod browser_decode;
 pub mod burn;
+mod calls;
 pub mod categories;
 pub mod channel;
 pub mod channel_settings;

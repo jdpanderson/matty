@@ -337,7 +337,9 @@ fn display_post(
         (_, None) => viewer.name_of(&post.user_id, users),
     };
     let burn = Burn::of(post, viewer.user_id);
-    let kind = if is_regular(&post.kind) || ephemeral || burn.is_some() {
+    // On the web Matty can't join one, and shows the plugin's own words.
+    let call = cfg!(calls) && post.kind == "custom_calls";
+    let kind = if call || is_regular(&post.kind) || ephemeral || burn.is_some() {
         PostKind::Regular
     } else if is_system(&post.kind) {
         PostKind::System {
@@ -371,6 +373,7 @@ fn display_post(
     };
     Post {
         ai_generated: ai_generated(post),
+        call,
         burn,
         remote: !post.remote_id.is_empty(),
         author_status: known
@@ -403,7 +406,7 @@ fn display_post(
         mentions_me: mention.mentioned(&post.message) || mention.highlighted(&post.message),
         channel_mentions: crate::links::ChannelMentions::of(post),
         own_mentions: crate::links::OwnMentions::of(mention),
-        edited: post.edit_at != 0,
+        edited: !call && post.edit_at != 0,
         // The server lets nobody edit an automatic reply.
         mine: post.user_id == viewer.user_id && !ephemeral && post.kind != AUTO_REPLY,
         saved: viewer.saved.contains(&post.id),
@@ -428,6 +431,7 @@ fn display_post(
         image_sizes: image_sizes(post),
         embeds: crate::embeds::from_post(post)
             .into_iter()
+            .filter(|_| !call)
             .filter(|embed| viewer.link_previews || !matches!(embed, crate::embeds::Embed::Link(_)))
             .map(|mut embed| {
                 if let crate::embeds::Embed::Permalink(quoted) = &mut embed {
@@ -1180,7 +1184,7 @@ mod tests {
     #[test]
     fn plugin_posts_with_text_read_as_messages() {
         let mut empty = post("p0", "ada", NOON - 1, "");
-        empty.kind = "custom_calls".into();
+        empty.kind = "custom_board".into();
         let mut poll = post("p1", "ada", NOON, "Poll: lunch?");
         poll.kind = "custom_matterpoll".into();
         let mut hook = post("p2", "ada", NOON + 1, "");
@@ -1193,7 +1197,7 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                PostKind::Unsupported("custom_calls".into()),
+                PostKind::Unsupported("custom_board".into()),
                 PostKind::Regular,
                 PostKind::Regular,
                 PostKind::Regular,

@@ -475,6 +475,10 @@ impl MainWindow {
     }
 
     pub(super) fn heard(&mut self, data_key: &str, change: &ChangeSet, cx: &mut Context<Self>) {
+        #[cfg(calls)]
+        if let ChangeSet::Calls(calls) = change {
+            self.calls_changed(data_key, calls, cx);
+        }
         let Some(watch) = self.watches.get_mut(data_key) else {
             return;
         };

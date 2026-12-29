@@ -10,6 +10,7 @@ pub mod acknowledgements;
 pub mod attachments;
 pub mod authors;
 pub mod bookmarks;
+pub mod calls;
 pub mod choices;
 pub mod colors;
 pub mod custom_status;

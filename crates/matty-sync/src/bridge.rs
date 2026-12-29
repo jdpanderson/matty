@@ -2,9 +2,11 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+use matty_api::Client;
 use matty_store::Store;
 use matty_store::demo::DemoAccount;
 use tokio::sync::mpsc;
@@ -22,13 +24,26 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug)]
 pub struct SyncHandle {
     messages: mpsc::UnboundedSender<Message>,
+    /// The account's client, for what runs outside the engine: calls.
+    client: Arc<Mutex<Option<Client>>>,
 }
 
 impl SyncHandle {
+    /// The signed-in client, once [`Command::Connect`] has been sent.
+    pub fn client(&self) -> Option<Client> {
+        self.client.lock().ok()?.clone()
+    }
+
     /// Queues a command or a [`Request`](crate::Request). Never blocks;
     /// returns `false` once the engine has stopped.
     pub fn send(&self, command: impl Into<Command>) -> bool {
-        self.messages.send(Message::Command(command.into())).is_ok()
+        let command = command.into();
+        if let Command::Connect { client } = &command
+            && let Ok(mut held) = self.client.lock()
+        {
+            *held = Some(client.clone());
+        }
+        self.messages.send(Message::Command(command)).is_ok()
     }
 
     /// A new stream of change sets, from now on. The receiver works on any
@@ -105,7 +120,10 @@ fn start(
             .await;
         tracing::debug!("sync engine stopped");
     });
-    Ok(SyncHandle { messages })
+    Ok(SyncHandle {
+        messages,
+        client: Arc::default(),
+    })
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -137,5 +155,8 @@ fn start(
                 tracing::debug!("sync engine stopped");
             }
         })?;
-    Ok(SyncHandle { messages })
+    Ok(SyncHandle {
+        messages,
+        client: Arc::default(),
+    })
 }

@@ -671,6 +671,11 @@ fn body<H: PostHost>(
     if let Some(editor) = editor {
         return edit_box(view, post, editor, cx);
     }
+    if post.call
+        && let Some(call) = crate::calls::announcement(id, cx)
+    {
+        return call;
+    }
     if let PostKind::Unsupported(_) = &post.kind {
         return unsupported_card(view, id, density, cx).into_any_element();
     }
