@@ -134,9 +134,11 @@ impl Peer {
         let Some(stream) = direct.stream_tx_by_mid(self.mid, None) else {
             return;
         };
-        let mut extensions = ExtensionValues::default();
-        extensions.audio_level = Some(packet.level);
-        extensions.voice_activity = Some(packet.level > -60);
+        let extensions = ExtensionValues {
+            audio_level: Some(packet.level),
+            voice_activity: Some(packet.level > -60),
+            ..ExtensionValues::default()
+        };
         stream.write_rtp(
             RtpWrite::new(pt, SeqNo::from(self.seq), self.time, now, packet.opus)
                 .marker(resumes)

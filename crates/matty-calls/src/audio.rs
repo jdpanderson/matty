@@ -36,13 +36,16 @@ pub enum Sound {
     Virtual(VirtualSound),
 }
 
+type Fill = Box<dyn FnMut(&mut [f32]) + Send>;
+type Take = Box<dyn FnMut(&[f32]) + Send>;
+
 /// A microphone and speakers made of functions, each called every 10 ms with
 /// 480 samples of one channel at 48 kHz.
 pub struct VirtualSound {
     /// Fills in what the microphone picks up.
-    pub microphone: Box<dyn FnMut(&mut [f32]) + Send>,
+    pub microphone: Fill,
     /// Takes what the speakers play.
-    pub speakers: Box<dyn FnMut(&[f32]) + Send>,
+    pub speakers: Take,
 }
 
 /// 20 ms of the user's voice, encoded.
